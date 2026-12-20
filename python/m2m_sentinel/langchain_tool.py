@@ -3,8 +3,9 @@ LangChain BaseTool Integration for M2M Sentinel.
 Compatible with LangChain Core, LangGraph, and Python Agent Frameworks.
 """
 
+import json
 from typing import Type, Optional
-from .client import M2MSentinelClient
+from .client import DEFAULT_BASE_URL, M2MSentinelClient
 
 try:
     from pydantic import BaseModel, Field
@@ -42,12 +43,15 @@ class M2MSentinelAuditTool(BaseTool):
 
     def __init__(self, api_key: Optional[str] = None, base_url: Optional[str] = None, **kwargs):
         super().__init__(**kwargs)
-        self.client = M2MSentinelClient(api_key=api_key, base_url=base_url)
+        # base_url=None means "use the default", never an attribute error.
+        self.client = M2MSentinelClient(api_key=api_key, base_url=base_url or DEFAULT_BASE_URL)
 
     def _run(self, address: str) -> str:
         try:
             res = self.client.audit_contract(address)
-            return str(res)
+            # JSON keeps the response machine-readable for the agent, including
+            # notASafetyGuarantee and the limitations array.
+            return json.dumps(res, sort_keys=True)
         except Exception as e:
             return f"Error executing M2M Sentinel audit: {str(e)}"
 

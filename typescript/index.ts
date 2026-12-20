@@ -73,16 +73,52 @@ function parseX402Header(value: string | null): any {
   }
 }
 
+/**
+ * Encode one caller-supplied path parameter (address, symbol, ...). Anything
+ * that could address a different route is refused rather than encoded: "." and
+ * ".." are normalized away by every URL parser, and "/" or "\" would split the
+ * segment on servers or proxies that decode %2F.
+ */
+export function pathSegment(value: string | number, field: string): string {
+  const text = typeof value === 'string' ? value.trim() : (typeof value === 'number' && Number.isFinite(value) ? String(value) : '');
+  if (!text || /^\.+$/.test(text) || /[/\\?#%\u0000-\u001f\u007f]/.test(text)) {
+    throw new TypeError(`${field} must be a single non-empty path segment without "/", "\\", "?", "#", "%" or dot segments`);
+  }
+  return encodeURIComponent(text);
+}
+
+function isAbortError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError';
+}
+
+/**
+ * Accepts the same call shapes as the JavaScript SDK (`index.js`/`index.d.ts`):
+ * `new M2MSentinelClient(options)` and `new M2MSentinelClient(apiKey, baseUrl)`.
+ * Earlier TypeScript releases took `(baseUrl, apiKey)`; a first string argument
+ * that is an http(s) URL keeps that meaning so existing callers do not break.
+ * An API key is never an http(s) URL, so the two forms cannot be confused.
+ */
+function normalizeClientOptions(
+  optionsOrApiKey: M2MSentinelClientOptions | string | null | undefined,
+  second: string | undefined
+): M2MSentinelClientOptions {
+  if (optionsOrApiKey && typeof optionsOrApiKey === 'object') return { ...optionsOrApiKey };
+  if (typeof optionsOrApiKey === 'string' && /^https?:\/\//i.test(optionsOrApiKey.trim())) {
+    return { baseUrl: optionsOrApiKey, apiKey: second || undefined };
+  }
+  return { apiKey: optionsOrApiKey || undefined, baseUrl: second || undefined };
+}
+
 export class M2MSentinelClient {
   private baseUrl: string;
   private apiKey?: string;
   private timeoutMs: number;
   private paymentSignature?: string;
 
-  constructor(optionsOrBaseUrl: M2MSentinelClientOptions | string = {}, apiKey?: string) {
-    const options = typeof optionsOrBaseUrl === 'string'
-      ? { baseUrl: optionsOrBaseUrl, apiKey }
-      : optionsOrBaseUrl;
+  constructor(options?: M2MSentinelClientOptions);
+  constructor(apiKey?: string, baseUrl?: string);
+  constructor(optionsOrApiKey?: M2MSentinelClientOptions | string, baseUrl?: string) {
+    const options = normalizeClientOptions(optionsOrApiKey, baseUrl);
     this.baseUrl = (options.baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '');
     this.apiKey = options.apiKey;
     this.timeoutMs = options.timeoutMs || DEFAULT_TIMEOUT_MS;
@@ -130,7 +166,9 @@ export class M2MSentinelClient {
       if (response.status === 503 && data?.error === 'DATA_SOURCE_UNAVAILABLE') throw new DataSourceUnavailableError(message, errorOptions);
       throw new M2MSentinelError(message, errorOptions);
     } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') {
+      // An abort surfaces as a DOMException, which is not an Error subclass in
+      // every runtime, so match on the name and on the signal itself.
+      if (!(error instanceof M2MSentinelError) && (isAbortError(error) || controller.signal.aborted)) {
         throw new M2MSentinelError('M2M Sentinel request timed out', { status: 0 });
       }
       throw error;
@@ -146,7 +184,7 @@ export class M2MSentinelClient {
     return this.request<any>('GET', `/v1/stats?days=${encodeURIComponent(days || 30)}`, undefined, { operatorToken });
   }
   public getPlans() { return this.request<any>('GET', '/v1/plans'); }
-  public demoAudit(address: string) { return this.request<any>('GET', `/v1/demo/audit/${encodeURIComponent(address)}`); }
+  public async demoAudit(address: string) { return this.request<any>('GET', `/v1/demo/audit/${pathSegment(address, 'address')}`); }
   public createFreeChallenge(userWallet: string) { return this.request<any>('POST', '/v1/subscribe/free/challenge', { userWallet }); }
   public claimFreeTier(intentId: string, signature: string) { return this.request<any>('POST', '/v1/subscribe/free/claim', { intentId, signature }); }
   public createSubscriptionIntent(tier: string, userWallet: string, options: CreateSubscriptionIntentOptions = {}) {
@@ -164,14 +202,14 @@ export class M2MSentinelClient {
   public claimRecoveredKey(intentId: string, signature: string) {
     return this.request<any>('POST', '/v1/keys/recovery/claim', { intentId, signature });
   }
-  public auditContract(address: string, options?: M2MSentinelClientOptions) { return this.request<any>('GET', `/v1/audit/${encodeURIComponent(address)}`, undefined, options); }
-  public getCapabilityScore(address: string, options?: M2MSentinelClientOptions) { return this.request<any>('GET', `/v1/security/score/${encodeURIComponent(address)}`, undefined, options); }
+  public async auditContract(address: string, options?: M2MSentinelClientOptions) { return this.request<any>('GET', `/v1/audit/${pathSegment(address, 'address')}`, undefined, options); }
+  public async getCapabilityScore(address: string, options?: M2MSentinelClientOptions) { return this.request<any>('GET', `/v1/security/score/${pathSegment(address, 'address')}`, undefined, options); }
   /** Legacy name. The response is a capability coverage index, not a safety score. */
-  public getSecurityScore(address: string, options?: M2MSentinelClientOptions) { return this.request<any>('GET', `/v1/security/score/${encodeURIComponent(address)}`, undefined, options); }
+  public async getSecurityScore(address: string, options?: M2MSentinelClientOptions) { return this.request<any>('GET', `/v1/security/score/${pathSegment(address, 'address')}`, undefined, options); }
   public preflightTransaction(transaction: TransactionPreflightRequest, options?: M2MSentinelClientOptions) { return this.request<any>('POST', '/v1/transaction/preflight', transaction, options); }
   public getGasFees(options?: M2MSentinelClientOptions) { return this.request<any>('GET', '/v1/gas/fees', undefined, options); }
   public getDexMetrics(options?: M2MSentinelClientOptions) { return this.request<any>('GET', '/v1/dex/metrics', undefined, options); }
-  public getTokenPrice(symbol: string, options?: M2MSentinelClientOptions) { return this.request<any>('GET', `/v1/token/price/${encodeURIComponent(symbol)}`, undefined, options); }
+  public async getTokenPrice(symbol: string, options?: M2MSentinelClientOptions) { return this.request<any>('GET', `/v1/token/price/${pathSegment(symbol, 'symbol')}`, undefined, options); }
   public getWhaleSignals(options?: M2MSentinelClientOptions) { return this.request<any>('GET', '/v1/whales/signals', undefined, options); }
   public getKeySelf() { return this.request<any>('GET', '/v1/keys/self'); }
   public revokeKey(confirm = true) { return this.request<any>('POST', '/v1/keys/revoke', { confirm }); }
@@ -222,11 +260,18 @@ export {
   BASE_CHAIN_ID,
   EXPECTED_PAYOUT_RECIPIENT,
   DEFAULT_MAX_PRICE_USD,
+  MIN_TIMEOUT_SECONDS,
+  MAX_TIMEOUT_SECONDS,
   X402SignerClientOptions,
   X402PaymentChallenge,
   X402SignedAuthorization,
+  X402SignedAuthorizationV2,
+  X402SignedPayload,
+  NormalizedSignature,
   parsePriceToUnits,
   parsePaymentHeader,
+  normalizeSignature,
+  encodeBase64Utf8,
   X402SignerClient,
   x402SignerClient
 } from './x402';

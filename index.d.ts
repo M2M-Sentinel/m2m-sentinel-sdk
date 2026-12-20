@@ -348,19 +348,47 @@ export function createViemSentinelInterceptor(
 };
 
 export interface X402SignerClientOptions {
+  /** An ethers Signer, a viem WalletClient/LocalAccount, or any EIP-712 signer. */
   wallet?: any;
   walletSigner?: any;
+  /** @deprecated Not read by the JavaScript signer; pass a `wallet` instead. */
   privateKey?: string;
+  /** Automatic payment only ever requests this origin (HTTPS, or HTTP on loopback). */
   baseUrl?: string;
   timeoutMs?: number;
+  /** Local price ceiling in USD per request (default 0.05). */
+  maxPriceUsd?: number;
+  /** Force the signTypedData calling convention; detected from the wallet by default. */
+  signerKind?: 'auto' | 'viem' | 'ethers';
+}
+
+export interface X402NormalizedSignature {
+  r: string;
+  s: string;
+  /** Always 27 or 28. */
+  v: number;
+  /** 65-byte 0x-prefixed r || s || v. */
+  serialized: string;
 }
 
 export class X402SignerClient {
   constructor(options?: X402SignerClientOptions);
   signPaymentAuthorization(challenge: any): Promise<any>;
+  /** Throws for any target outside the configured baseUrl origin. */
+  resolveRequestUrl(pathOrUrl: string): URL;
+  /** Never follows redirects; refuses cross-origin targets before any request. */
   fetchWithAutoPayment(path: string, options?: any): Promise<any>;
 }
 
 export function x402SignerClient(options?: X402SignerClientOptions): X402SignerClient;
 export function parsePaymentHeader(value: string | object | null): any;
 export function parsePriceToUnits(priceStr: string | number, decimals?: number): bigint;
+export function normalizeSignature(signature: unknown): X402NormalizedSignature;
+export const MIN_TIMEOUT_SECONDS: 1;
+export const MAX_TIMEOUT_SECONDS: 300;
+
+/**
+ * Encode one path parameter; throws TypeError for empty values, dot segments,
+ * and "/", "\\", "?", "#", "%" or control characters.
+ */
+export function pathSegment(value: string | number, field: string): string;

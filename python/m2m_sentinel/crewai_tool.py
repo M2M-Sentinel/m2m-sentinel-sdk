@@ -3,8 +3,8 @@ CrewAI BaseTool Integration for M2M Sentinel.
 Compatible with CrewAI Python Agents.
 """
 
-from typing import Type, Optional
-from .client import M2MSentinelClient
+from typing import Any, Dict, Type, Optional
+from .client import DEFAULT_BASE_URL, M2MSentinelClient
 
 try:
     from pydantic import BaseModel, Field
@@ -45,18 +45,50 @@ class M2MSentinelCrewAITool(BaseTool):
 
     def __init__(self, api_key: Optional[str] = None, base_url: Optional[str] = None, **kwargs):
         super().__init__(**kwargs)
-        self.client = M2MSentinelClient(api_key=api_key, base_url=base_url)
+        # base_url=None means "use the default", never an attribute error.
+        self.client = M2MSentinelClient(api_key=api_key, base_url=base_url or DEFAULT_BASE_URL)
 
     def _run(self, address: str) -> str:
         try:
-            audit = self.client.audit_contract(address)
-            return (
-                f"M2M Sentinel Analysis for {address}:\n"
-                f"- Capability Rating: {audit.get('audit', {}).get('capabilityRating', 'UNKNOWN')}\n"
-                f"- Is Proxy: {audit.get('audit', {}).get('proxyResolution', {}).get('isProxy', False)}\n"
-                f"- Target Implementation: {audit.get('audit', {}).get('proxyResolution', {}).get('implementationAddress', 'N/A')}\n"
-                f"- Static Capabilities: {', '.join(audit.get('audit', {}).get('capabilities', []))}\n"
-                f"- Verified RPC Provider: {audit.get('provenance', {}).get('rpcProvider', 'M2M-Sentinel')}"
-            )
+            response = self.client.audit_contract(address)
+            return summarize_audit(response, address)
         except Exception as e:
             return f"Failed to audit contract {address}: {str(e)}"
+
+
+def _mapping(value) -> Dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _capability_names(audit: Dict[str, Any]):
+    """Executable capability names, from the verdict or the dissection evidence."""
+    verdict = _mapping(audit.get("verdict"))
+    names = verdict.get("executableCapabilities")
+    if not isinstance(names, list):
+        items = _mapping(audit.get("dissection")).get("capabilities")
+        names = []
+        for item in items if isinstance(items, list) else []:
+            name = item if isinstance(item, str) else _mapping(item).get("type")
+            if isinstance(name, str) and name:
+                names.append(name)
+    return [str(name) for name in names if name]
+
+
+def summarize_audit(response, address: str) -> str:
+    """Render the real /v1/audit response fields; never invent a value."""
+    audit = _mapping(_mapping(response).get("audit"))
+    proxy = _mapping(audit.get("proxyResolution"))
+    provenance = _mapping(audit.get("provenance"))
+    capabilities = _capability_names(audit)
+    return (
+        f"M2M Sentinel Analysis for {audit.get('address') or address}:\n"
+        f"- Capability Rating: {audit.get('capabilityRating') or 'NOT_REPORTED'}\n"
+        f"- Is Proxy: {bool(proxy.get('isProxy', False))}\n"
+        f"- Proxy Type: {proxy.get('proxyType') or 'NONE'}\n"
+        f"- Target Implementation: {proxy.get('targetAddress') or 'N/A'}\n"
+        f"- Static Capabilities: {', '.join(capabilities) or 'NONE_OBSERVED'}\n"
+        f"- Evidence Source: {provenance.get('source') or 'NOT_REPORTED'}\n"
+        f"- Trust Level: {provenance.get('trustLevel') or 'NOT_REPORTED'}\n"
+        f"- Reachability: {audit.get('reachability') or 'NOT_ESTABLISHED'}\n"
+        "- Static capability observation only; not a safety guarantee."
+    )

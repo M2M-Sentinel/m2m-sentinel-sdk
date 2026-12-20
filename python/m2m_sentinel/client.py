@@ -1,12 +1,29 @@
 import asyncio
 import json
 import base64
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
 
 DEFAULT_BASE_URL = "https://api.m2msentinel.com"
 DEFAULT_TIMEOUT = 30
+
+# "." and ".." are normalized away by URL parsers, and "/" or "\" would split
+# the segment on a server or proxy that decodes %2F, so a caller value that
+# could address another route is refused instead of encoded.
+_UNSAFE_PATH_SEGMENT = re.compile(r"[/\\?#%\x00-\x1f\x7f]")
+
+
+def _path_segment(value, field):
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        raise ValueError(f"{field} must be a single non-empty path segment")
+    text = str(value).strip()
+    if not text or set(text) == {"."} or _UNSAFE_PATH_SEGMENT.search(text):
+        raise ValueError(
+            f"{field} must be a single non-empty path segment without '/', '\\', '?', '#', '%' or dot segments"
+        )
+    return urllib.parse.quote(text, safe="")
 
 
 class M2MSentinelError(Exception):
@@ -49,8 +66,9 @@ def _parse_x402_header(value):
 class M2MSentinelClient:
     def __init__(self, api_key = None, base_url=DEFAULT_BASE_URL, timeout=DEFAULT_TIMEOUT, payment_signature = None):
         self.api_key = api_key
-        self.base_url = base_url.rstrip("/")
-        self.timeout = timeout
+        # Framework adapters pass base_url=None when the caller did not set one.
+        self.base_url = (base_url or DEFAULT_BASE_URL).rstrip("/")
+        self.timeout = timeout if timeout is not None else DEFAULT_TIMEOUT
         self.payment_signature = payment_signature
 
     def _request(self, method, path, data=None, api_key = None, payment_signature = None, operator_token=None):
@@ -115,7 +133,7 @@ class M2MSentinelClient:
         return self._request("GET", "/v1/plans")
 
     def demo_audit(self, address):
-        return self._request("GET", "/v1/demo/audit/" + urllib.parse.quote(address, safe=""))
+        return self._request("GET", "/v1/demo/audit/" + _path_segment(address, "address"))
 
     def create_free_challenge(self, user_wallet):
         return self._request("POST", "/v1/subscribe/free/challenge", {"userWallet": user_wallet})
@@ -144,18 +162,18 @@ class M2MSentinelClient:
         return self._request("POST", "/v1/keys/recovery/claim", {"intentId": intent_id, "signature": signature})
 
     def audit_contract(self, address):
-        return self._request("GET", "/v1/audit/" + urllib.parse.quote(address, safe=""))
+        return self._request("GET", "/v1/audit/" + _path_segment(address, "address"))
 
     def preflight_transaction(self, transaction):
         """Return a strict, Base-pinned transaction observation as JSON."""
         return self._request("POST", "/v1/transaction/preflight", transaction)
 
     def get_capability_score(self, address):
-        return self._request("GET", "/v1/security/score/" + urllib.parse.quote(address, safe=""))
+        return self._request("GET", "/v1/security/score/" + _path_segment(address, "address"))
 
     # Legacy name. The endpoint returns a capability coverage index, not safety.
     def get_security_score(self, address):
-        return self._request("GET", "/v1/security/score/" + urllib.parse.quote(address, safe=""))
+        return self._request("GET", "/v1/security/score/" + _path_segment(address, "address"))
 
     def get_gas_fees(self):
         return self._request("GET", "/v1/gas/fees")
@@ -164,7 +182,7 @@ class M2MSentinelClient:
         return self._request("GET", "/v1/dex/metrics")
 
     def get_token_price(self, symbol):
-        return self._request("GET", "/v1/token/price/" + urllib.parse.quote(symbol, safe=""))
+        return self._request("GET", "/v1/token/price/" + _path_segment(symbol, "symbol"))
 
     def get_whale_signals(self):
         return self._request("GET", "/v1/whales/signals")

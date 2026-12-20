@@ -5,13 +5,37 @@
  *
  * Exposes pre-transaction contract bytecode capability inspection, proxy resolution,
  * and market observations to autonomous Base agents using @coinbase/agentkit.
+ *
+ * This file is kept byte-identical with packages/agentkit-action-provider/index.js
+ * (test/agentkit_provider.test.js enforces it), so the npm SDK and the standalone
+ * AgentKit package never drift apart.
  */
 
 const https = require('https');
 const http = require('http');
 
+const VERSION = '1.2.7';
 const DEFAULT_BASE_URL = process.env.M2M_SENTINEL_BASE_URL || 'https://api.m2msentinel.com';
 const DEFAULT_TIMEOUT_MS = Number(process.env.M2M_SENTINEL_TIMEOUT_MS || 30000);
+const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
+// A single allowlisted ticker. "." is never accepted, so "..", "../status" and
+// similar inputs cannot become a path segment upstream.
+const SYMBOL_PATTERN = /^[A-Z0-9_-]{1,20}$/;
+// M2M Sentinel observes Base Mainnet only. Base Sepolia (84532) is not served;
+// claiming support would let an agent act on mainnet evidence for a testnet.
+const SUPPORTED_NETWORK_IDS = new Set(['8453', 'base', 'base-mainnet', 'eip155:8453']);
+
+function parseX402Header(value) {
+  if (!value) return null;
+  try { return JSON.parse(value); } catch (_) { /* try base64 */ }
+  try {
+    const normalized = String(value).replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized + '='.repeat((4 - normalized.length % 4) % 4);
+    return JSON.parse(Buffer.from(padded, 'base64').toString('utf8'));
+  } catch (_) {
+    return null;
+  }
+}
 
 function summarizeAuditResponse(body, requestedAddress) {
   const audit = body && body.audit ? body.audit : {};
@@ -38,36 +62,68 @@ function summarizeAuditResponse(body, requestedAddress) {
   };
 }
 
+/** x402 / rate-limit metadata from the upstream response, only when present. */
+function paymentMetadata(res) {
+  const metadata = {};
+  if (res && res.paymentRequired) metadata.paymentRequired = res.paymentRequired;
+  if (res && res.paymentResponse) metadata.paymentResponse = res.paymentResponse;
+  if (res && res.retryAfter) metadata.retryAfter = res.retryAfter;
+  return metadata;
+}
+
+function errorResult(res, fallbackMessage, status = 'ERROR') {
+  return JSON.stringify({
+    status,
+    statusCode: res.statusCode,
+    error: res.body && res.body.error ? res.body.error : 'API_ERROR',
+    message: res.body && res.body.message ? res.body.message : fallbackMessage,
+    ...paymentMetadata(res),
+    notASafetyGuarantee: true
+  });
+}
+
+function argsObject(args) {
+  return args && typeof args === 'object' && !Array.isArray(args) ? args : {};
+}
+
 class M2MSentinelActionProvider {
   constructor(options = {}) {
+    const config = argsObject(options);
     this.name = 'm2m_sentinel';
     this.actionProviderName = 'm2m_sentinel';
-    this.baseUrl = options.baseUrl || DEFAULT_BASE_URL;
-    this.apiKey = options.apiKey || process.env.M2M_SENTINEL_API_KEY || '';
-    this.timeoutMs = Number(options.timeoutMs || DEFAULT_TIMEOUT_MS);
+    this.version = VERSION;
+    this.baseUrl = config.baseUrl || DEFAULT_BASE_URL;
+    this.apiKey = config.apiKey || process.env.M2M_SENTINEL_API_KEY || '';
+    this.timeoutMs = Number(config.timeoutMs || DEFAULT_TIMEOUT_MS);
   }
 
   supportsNetwork(network) {
     if (!network) return true;
-    const chainId = String(network.chainId || network.networkId || '');
     const protocolFamily = String(network.protocolFamily || 'evm').toLowerCase();
-    return protocolFamily === 'evm' && (
-      chainId === '8453' ||
-      chainId === 'base' ||
-      chainId === 'base-mainnet' ||
-      chainId === 'base-sepolia' ||
-      chainId === '84532'
-    );
+    if (protocolFamily !== 'evm') return false;
+    const chainId = network.chainId === undefined || network.chainId === null || network.chainId === ''
+      ? null
+      : String(network.chainId).toLowerCase();
+    const networkId = network.networkId ? String(network.networkId).toLowerCase() : null;
+    if (chainId === null && networkId === null) return false;
+    // When both are given, both must name Base Mainnet.
+    return (chainId === null || SUPPORTED_NETWORK_IDS.has(chainId)) &&
+      (networkId === null || SUPPORTED_NETWORK_IDS.has(networkId));
   }
 
   async _queryApi(endpointPath, options = {}) {
-    const url = new URL(endpointPath, this.baseUrl);
+    let url;
+    try {
+      url = new URL(endpointPath, this.baseUrl);
+    } catch (_) {
+      throw new Error('The configured M2M Sentinel base URL is not a valid absolute URL');
+    }
     const isHttps = url.protocol === 'https:';
     const transport = isHttps ? https : http;
 
     const headers = {
       Accept: 'application/json',
-      'User-Agent': 'M2MSentinel-AgentKit/1.2.7',
+      'User-Agent': `M2MSentinel-AgentKit/${VERSION}`,
       ...options.headers
     };
     if (this.apiKey && !headers['x-api-key']) {
@@ -91,7 +147,10 @@ class M2MSentinelActionProvider {
           resolve({
             statusCode: res.statusCode,
             ok: res.statusCode >= 200 && res.statusCode < 300,
-            body
+            body,
+            paymentRequired: parseX402Header(res.headers['payment-required']),
+            paymentResponse: parseX402Header(res.headers['payment-response']),
+            retryAfter: res.headers['retry-after'] || null
           });
         });
       });
@@ -102,9 +161,10 @@ class M2MSentinelActionProvider {
     });
   }
 
-  async auditContract(args) {
-    const address = String(args.address || args.contractAddress || '').trim();
-    if (!/^0x[0-9a-fA-F]{40}$/.test(address)) {
+  async auditContract(args = {}) {
+    const input = argsObject(args);
+    const address = String(input.address || input.contractAddress || '').trim();
+    if (!ADDRESS_PATTERN.test(address)) {
       return JSON.stringify({
         status: 'ERROR',
         error: 'INVALID_ADDRESS',
@@ -113,15 +173,7 @@ class M2MSentinelActionProvider {
     }
 
     const res = await this._queryApi(`/v1/audit/${encodeURIComponent(address)}`);
-    if (!res.ok) {
-      return JSON.stringify({
-        status: 'ERROR',
-        statusCode: res.statusCode,
-        error: res.body && res.body.error ? res.body.error : 'API_ERROR',
-        message: res.body && res.body.message ? res.body.message : 'Contract audit query failed',
-        notASafetyGuarantee: true
-      });
-    }
+    if (!res.ok) return errorResult(res, 'Contract audit query failed');
 
     const observation = summarizeAuditResponse(res.body, address);
     return JSON.stringify({
@@ -129,51 +181,49 @@ class M2MSentinelActionProvider {
       data: res.body,
       notASafetyGuarantee: true,
       observation,
-      observationSummary: `Contract ${observation.address}: isContract=${observation.isContract}, isProxy=${observation.isProxy}, proxyTarget=${observation.targetAddress || 'UNRESOLVED'}, capabilities=${observation.executableCapabilities.join(',') || 'NONE_OBSERVED'}, reachability=${observation.reachability}`
+      observationSummary: `Contract ${observation.address}: isContract=${observation.isContract}, isProxy=${observation.isProxy}, proxyTarget=${observation.targetAddress || 'UNRESOLVED'}, capabilities=${observation.executableCapabilities.join(',') || 'NONE_OBSERVED'}, reachability=${observation.reachability}`,
+      ...paymentMetadata(res)
     });
   }
 
-  async getGasMetrics() {
+  async getGasMetrics(_args = {}) {
     const res = await this._queryApi('/v1/gas/fees');
-    if (!res.ok) {
-      return JSON.stringify({ status: 'ERROR', statusCode: res.statusCode, message: 'Failed to retrieve gas fees' });
-    }
+    if (!res.ok) return errorResult(res, 'Failed to retrieve gas fees');
     return JSON.stringify(res.body);
   }
 
-  async getTokenPrice(args) {
-    const symbol = String(args.symbol || args.tokenSymbol || '').trim().toUpperCase();
+  async getTokenPrice(args = {}) {
+    const input = argsObject(args);
+    const symbol = String(input.symbol || input.tokenSymbol || '').trim().toUpperCase();
     if (!symbol) {
-      return JSON.stringify({ status: 'ERROR', message: 'Token symbol is required (e.g. USDC, WETH)' });
+      return JSON.stringify({ status: 'ERROR', error: 'INVALID_SYMBOL', message: 'Token symbol is required (e.g. USDC, WETH)' });
+    }
+    if (!SYMBOL_PATTERN.test(symbol)) {
+      return JSON.stringify({ status: 'ERROR', error: 'INVALID_SYMBOL', message: 'Token symbol must be a single allowlisted ticker (letters, digits, "_" or "-").' });
     }
     const res = await this._queryApi(`/v1/token/price/${encodeURIComponent(symbol)}`);
-    if (!res.ok) {
-      return JSON.stringify({ status: 'ERROR', statusCode: res.statusCode, message: `Failed to retrieve price for ${symbol}` });
-    }
+    if (!res.ok) return errorResult(res, `Failed to retrieve price for ${symbol}`);
     return JSON.stringify(res.body);
   }
 
-  async getServiceStatus() {
+  async getServiceStatus(_args = {}) {
     const res = await this._queryApi('/v1/status');
-    if (!res.ok) {
-      return JSON.stringify({ status: 'UNAVAILABLE', statusCode: res.statusCode });
-    }
+    if (!res.ok) return errorResult(res, 'Service status is unavailable', 'UNAVAILABLE');
     return JSON.stringify(res.body);
   }
 
+  // The upstream route returns aggregate tracked-pool metrics; it accepts no
+  // pair filter, so none is sent.
   async getDexLiquidity(_args = {}) {
     const res = await this._queryApi('/v1/dex/metrics');
-    if (!res.ok) {
-      return JSON.stringify({ status: 'ERROR', statusCode: res.statusCode, message: 'Failed to retrieve DEX liquidity' });
-    }
+    if (!res.ok) return errorResult(res, 'Failed to retrieve DEX liquidity');
     return JSON.stringify(res.body);
   }
 
+  // The upstream route returns up to 50 recent signals; it accepts no limit.
   async getWhaleSignals(_args = {}) {
     const res = await this._queryApi('/v1/whales/signals');
-    if (!res.ok) {
-      return JSON.stringify({ status: 'ERROR', statusCode: res.statusCode, message: 'Failed to retrieve whale signals' });
-    }
+    if (!res.ok) return errorResult(res, 'Failed to retrieve whale signals');
     return JSON.stringify(res.body);
   }
 
@@ -201,7 +251,7 @@ class M2MSentinelActionProvider {
           type: 'object',
           properties: {}
         },
-        invoke: () => this.getGasMetrics()
+        invoke: (args) => this.getGasMetrics(args)
       },
       {
         name: 'm2m_get_token_price',
@@ -220,7 +270,7 @@ class M2MSentinelActionProvider {
       },
       {
         name: 'm2m_get_dex_liquidity',
-        description: 'Fetch aggregate reserve, depth, and volume metrics across tracked Base DEX liquidity pools; no individual pair filtering.',
+        description: 'Fetch aggregate reserve, depth, and volume metrics across tracked Base DEX liquidity pools, plus the deepest pools with 24h price change, 1h volume, buy/sell counts and pair creation time; at most 30 pools per token from DexScreener, no individual pair filtering.',
         schema: {
           type: 'object',
           properties: {}
@@ -243,7 +293,7 @@ class M2MSentinelActionProvider {
           type: 'object',
           properties: {}
         },
-        invoke: () => this.getServiceStatus()
+        invoke: (args) => this.getServiceStatus(args)
       }
     ];
   }
@@ -260,5 +310,6 @@ module.exports = {
   M2MSentinelActionProvider,
   m2mSentinelActionProvider,
   M2MSentinelAgentTool,
-  summarizeAuditResponse
+  summarizeAuditResponse,
+  VERSION
 };

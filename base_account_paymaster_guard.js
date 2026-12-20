@@ -342,7 +342,13 @@ function canonicalTransaction(value, field = 'transaction') {
     data: normalizeDataForObservation(value.data, `${field}.data`)
   };
   if (hasOwn(value, 'from')) normalized.from = normalizeAddressForObservation(value.from, `${field}.from`);
-  if (hasOwn(value, 'value')) normalized.value = quantityToHex(parseObservedQuantity(value.value));
+  if (hasOwn(value, 'value')) {
+    // parseObservedQuantity returns null for a malformed value; converting null
+    // would throw a TypeError instead of a clean observation mismatch.
+    const parsedValue = parseObservedQuantity(value.value);
+    if (parsedValue === null) throw new Error(`${field}.value is not a quantity`);
+    normalized.value = quantityToHex(parsedValue);
+  }
   if (hasOwn(value, 'blockNumber')) {
     const blockNumber = parseObservedQuantity(value.blockNumber);
     if (blockNumber === null) throw new Error(`${field}.blockNumber is not a quantity`);

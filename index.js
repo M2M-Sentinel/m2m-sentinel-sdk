@@ -31,6 +31,24 @@ function parseX402Header(value) {
   }
 }
 
+/**
+ * Encode one caller-supplied path parameter (address, symbol, ...). Anything
+ * that could address a different route is refused rather than encoded: "." and
+ * ".." are normalized away by every URL parser, and "/" or "\\" would split
+ * the segment on servers or proxies that decode %2F.
+ */
+function pathSegment(value, field) {
+  const text = typeof value === 'string' ? value.trim() : (typeof value === 'number' && Number.isFinite(value) ? String(value) : '');
+  if (!text || /^\.+$/.test(text) || /[/\\?#%\u0000-\u001f\u007f]/.test(text)) {
+    throw new TypeError(`${field} must be a single non-empty path segment without "/", "\\", "?", "#", "%" or dot segments`);
+  }
+  return encodeURIComponent(text);
+}
+
+function isAbortError(error) {
+  return Boolean(error) && typeof error === 'object' && error.name === 'AbortError';
+}
+
 function normalizeOptions(optionsOrApiKey, baseUrl) {
   if (optionsOrApiKey && typeof optionsOrApiKey === 'object') return { ...optionsOrApiKey };
   return { apiKey: optionsOrApiKey || undefined, baseUrl: baseUrl || DEFAULT_BASE_URL };
@@ -89,7 +107,9 @@ class M2MSentinelClient {
       if (response.status === 503 && data && data.error === 'DATA_SOURCE_UNAVAILABLE') throw new DataSourceUnavailableError(message, details);
       throw new M2MSentinelError(message, details);
     } catch (err) {
-      if (err && err.name === 'AbortError') throw new M2MSentinelError('M2M Sentinel request timed out', { status: 0 });
+      if (!(err instanceof M2MSentinelError) && (isAbortError(err) || controller.signal.aborted)) {
+        throw new M2MSentinelError('M2M Sentinel request timed out', { status: 0 });
+      }
       throw err;
     } finally {
       clearTimeout(timeout);
@@ -105,7 +125,7 @@ class M2MSentinelClient {
     return this.request('GET', '/v1/stats?days=' + encodeURIComponent(days || 30), undefined, { operatorToken });
   }
   getPlans() { return this.request('GET', '/v1/plans'); }
-  demoAudit(address) { return this.request('GET', '/v1/demo/audit/' + encodeURIComponent(address)); }
+  async demoAudit(address) { return this.request('GET', '/v1/demo/audit/' + pathSegment(address, 'address')); }
   createFreeChallenge(userWallet) { return this.request('POST', '/v1/subscribe/free/challenge', { userWallet }); }
   claimFreeTier(intentId, signature) { return this.request('POST', '/v1/subscribe/free/claim', { intentId, signature }); }
   createSubscriptionIntent(tier, userWallet, options = {}) {
@@ -123,16 +143,16 @@ class M2MSentinelClient {
   claimRecoveredKey(intentId, signature) {
     return this.request('POST', '/v1/keys/recovery/claim', { intentId, signature });
   }
-  auditContract(address, options) { return this.request('GET', '/v1/audit/' + encodeURIComponent(address), undefined, options); }
-  getCapabilityScore(address, options) { return this.request('GET', '/v1/security/score/' + encodeURIComponent(address), undefined, options); }
+  async auditContract(address, options) { return this.request('GET', '/v1/audit/' + pathSegment(address, 'address'), undefined, options); }
+  async getCapabilityScore(address, options) { return this.request('GET', '/v1/security/score/' + pathSegment(address, 'address'), undefined, options); }
   // Legacy method name; the response is a capability coverage index, not a safety score.
-  getSecurityScore(address, options) { return this.request('GET', '/v1/security/score/' + encodeURIComponent(address), undefined, options); }
+  async getSecurityScore(address, options) { return this.request('GET', '/v1/security/score/' + pathSegment(address, 'address'), undefined, options); }
   preflightTransaction(transaction, options) {
     return this.request('POST', '/v1/transaction/preflight', transaction, options);
   }
   getGasFees(options) { return this.request('GET', '/v1/gas/fees', undefined, options); }
   getDexMetrics(options) { return this.request('GET', '/v1/dex/metrics', undefined, options); }
-  getTokenPrice(symbol, options) { return this.request('GET', '/v1/token/price/' + encodeURIComponent(symbol), undefined, options); }
+  async getTokenPrice(symbol, options) { return this.request('GET', '/v1/token/price/' + pathSegment(symbol, 'symbol'), undefined, options); }
   getWhaleSignals(options) { return this.request('GET', '/v1/whales/signals', undefined, options); }
   getKeySelf() { return this.request('GET', '/v1/keys/self'); }
   revokeKey(confirm = true) { return this.request('POST', '/v1/keys/revoke', { confirm }); }
@@ -174,11 +194,20 @@ function createViemSentinelInterceptor(apiKey, baseUrl, policy) {
 }
 
 const { M2MSentinelActionProvider, m2mSentinelActionProvider } = require('./agent_adapter.js');
-const { X402SignerClient, x402SignerClient, parsePaymentHeader, parsePriceToUnits } = require('./x402_signer.js');
+const {
+  X402SignerClient,
+  x402SignerClient,
+  parsePaymentHeader,
+  parsePriceToUnits,
+  normalizeSignature,
+  MIN_TIMEOUT_SECONDS,
+  MAX_TIMEOUT_SECONDS
+} = require('./x402_signer.js');
 const baseAccountPaymasterGuard = require('./base_account_paymaster_guard.js');
 
 module.exports = {
   M2MSentinelClient,
+  pathSegment,
   M2MSentinelError,
   PaymentRequiredError,
   RateLimitedError,
@@ -192,5 +221,8 @@ module.exports = {
   x402SignerClient,
   parsePaymentHeader,
   parsePriceToUnits,
+  normalizeSignature,
+  MIN_TIMEOUT_SECONDS,
+  MAX_TIMEOUT_SECONDS,
   ...baseAccountPaymasterGuard
 };

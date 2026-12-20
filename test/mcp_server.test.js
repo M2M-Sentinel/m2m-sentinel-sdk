@@ -681,7 +681,8 @@ describe('M2M Sentinel MCP Server Glama TDQS Remediation Tests', () => {
       assert.strictEqual(typeof serverJson.description, 'string');
       assert(serverJson.description.length <= detailDef.properties.description.maxLength);
       assert.strictEqual(typeof serverJson.version, 'string');
-      assert.strictEqual(serverJson.version, '1.2.7');
+      const packageVersion = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8')).version;
+      assert.strictEqual(serverJson.version, packageVersion);
 
       if (serverJson.repository) {
         assert.strictEqual(typeof serverJson.repository.url, 'string');

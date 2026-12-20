@@ -1,7 +1,7 @@
 {
   "$schema": "https://modelcontextprotocol.io/schema/server-card.json",
   "serverInfo": {
-    "name": "m2m-sentinel",
+    "name": "m2m-sentinel-mcp",
     "version": "1.2.7",
     "description": "Base bytecode capability observations, proxy resolution, gas, DEX, and transfer telemetry."
   },
@@ -15,7 +15,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "@m2msentinel/sdk",
+        "@m2msentinel/sdk@1.2.7",
         "mcp"
       ]
     },
@@ -100,7 +100,7 @@
     },
     {
       "name": "m2m_get_dex_liquidity",
-      "description": "Fetch aggregate pool reserve, depth, and volume metrics across tracked Base DEX liquidity pools. Reports tracked-pool metrics only and does not filter by individual trading pair; contrast with m2m_get_token_price, which observes token spot prices.",
+      "description": "Fetch aggregate pool reserve, depth, and volume metrics across tracked Base DEX liquidity pools (WETH, USDC, AERO, DEGEN, cbBTC), plus the deepest pools with 24h price change, 1h volume, 24h buy/sell counts and pair creation time. DexScreener returns at most 30 pools per token, so totals are not whole-chain figures. Does not filter by individual trading pair; contrast with m2m_get_token_price, which observes token spot prices.",
       "inputSchema": {
         "type": "object",
         "properties": {}

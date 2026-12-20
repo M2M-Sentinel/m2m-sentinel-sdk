@@ -18,6 +18,8 @@ Use this skill whenever an autonomous agent or application needs to inspect smar
 
 The stdio MCP wrapper reads `M2M_SENTINEL_API_KEY` when set. Protected upstream calls may return structured HTTP 401, 402, 429, or 503 responses; x402 payment metadata is surfaced, but the wrapper does not sign payments.
 
+Install commands in this skill are pinned to the last-verified npm and Python releases (`1.2.7`). A different version in local source package metadata is a candidate and does not establish registry publication or installability.
+
 ---
 
 ## 2. Integration Pathways
@@ -30,7 +32,7 @@ Add to your agent or IDE config (`claude_desktop_config.json`, Cursor, Windsurf)
   "mcpServers": {
     "m2m-sentinel": {
       "command": "npx",
-      "args": ["-y", "m2m-sentinel-sdk"]
+      "args": ["-y", "m2m-sentinel-sdk@1.2.7"]
     }
   }
 }
@@ -38,7 +40,7 @@ Add to your agent or IDE config (`claude_desktop_config.json`, Cursor, Windsurf)
 
 ### B. Node.js / TypeScript SDK
 ```bash
-npm install m2m-sentinel-sdk
+npm install m2m-sentinel-sdk@1.2.7
 ```
 
 ```typescript
@@ -57,7 +59,7 @@ console.log(analysis.audit.proxyResolution.targetAddress);
 
 ### C. Python SDK
 ```bash
-pip install m2m-sentinel
+pip install m2m-sentinel==1.2.7
 ```
 
 ```python

@@ -204,8 +204,43 @@ export interface PreflightBeforeSigningOptions {
 // This source-distributed TypeScript entrypoint targets Node.js/CommonJS
 // (Node >=18). It intentionally loads the public runtime adapter through
 // Node's require and is not a browser-targeted bundle.
+//
+// The adapter is resolved from every supported layout, so importing this
+// module works on its own: `typescript/*.ts` beside the SDK root (source or
+// ts-node), `typescript/dist/*.js` compiled in place, a clean-room copy whose
+// parent holds the adapter, and an installed `@m2msentinel/sdk` package. A
+// candidate is accepted only if it exposes the adapter API, so this module can
+// never resolve to itself.
+const RUNTIME_CANDIDATES = [
+  '../base_account_paymaster_guard.js',
+  '../../base_account_paymaster_guard.js',
+  '@m2msentinel/sdk/base_account_paymaster_guard.js'
+];
+let cachedRuntime: any = null;
+
 function runtime(): any {
-  return require('../base_account_paymaster_guard.js');
+  if (cachedRuntime) return cachedRuntime;
+  const failures: string[] = [];
+  for (const candidate of RUNTIME_CANDIDATES) {
+    try {
+      const loaded = require(candidate);
+      if (loaded && typeof loaded.guardWalletSendCalls === 'function' &&
+          typeof loaded.validateWalletSendCallsRequest === 'function' &&
+          typeof loaded.BaseAccountPaymasterGuard === 'function') {
+        cachedRuntime = loaded;
+        return loaded;
+      }
+      failures.push(`${candidate}: not the M2M Sentinel guard adapter`);
+    } catch (error) {
+      const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined;
+      if (code !== 'MODULE_NOT_FOUND') throw error;
+      failures.push(`${candidate}: not found`);
+    }
+  }
+  throw new Error(
+    'The M2M Sentinel base_account_paymaster_guard.js runtime adapter could not be resolved. ' +
+    'Install @m2msentinel/sdk or keep typescript/ beside the SDK root. Tried: ' + failures.join('; ')
+  );
 }
 
 export const BASE_CHAIN_ID: 8453 = runtime().BASE_CHAIN_ID;
@@ -280,5 +315,11 @@ export function createPublicClient(options: {
   timeoutMs?: number;
   sdk?: { M2MSentinelClient: typeof M2MSentinelClient };
 }): M2MSentinelClient {
-  return runtime().createPublicClient(options);
+  // Default to this TypeScript SDK's own client instead of letting the
+  // JavaScript adapter fall back to its sibling index.js. The require is lazy
+  // because index.ts re-exports this module.
+  const sdk = options && options.sdk
+    ? options.sdk
+    : { M2MSentinelClient: require('./index').M2MSentinelClient as typeof M2MSentinelClient };
+  return runtime().createPublicClient({ ...options, sdk });
 }
