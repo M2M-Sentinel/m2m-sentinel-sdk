@@ -521,7 +521,7 @@ export class X402SignerClient {
     const url = this.resolveRequestUrl(path).href;
     const headers: Record<string, string> = {
       Accept: 'application/json',
-      'User-Agent': '@m2msentinel/sdk-ts/1.2.7',
+      'User-Agent': '@m2msentinel/sdk-ts/1.2.9',
       ...(options.headers || {})
     };
     let body: any = options.body;

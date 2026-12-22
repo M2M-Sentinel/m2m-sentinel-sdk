@@ -2,8 +2,12 @@
 
 Official multi-language client library, **Model Context Protocol (MCP) server**, and **Coinbase AgentKit ActionProvider** for M2M Sentinel — deterministic EVM bytecode capability observations and common-proxy resolution for autonomous applications operating on Base. Callers own transaction policy.
 
-> This export labels npm 1.2.8 as a local release candidate, not a verified published artifact. This candidate version does not establish registry publication or installability. The install commands below use the last-verified npm release 1.2.7.
+> Export version: npm 1.2.9, Python 1.2.9. Version metadata alone does not establish registry publication or installability. The install commands below use verified versions: npm 1.2.8, Python 1.2.7.
 
+
+AgentKit audit observations now report missing or non-boolean proxy status as
+`isProxy: null`, `proxyStatusKnown: false`. Check `isProxy === false` for
+an explicit negative; status alone does not establish target resolution.
 
 
 [![npm version](https://img.shields.io/npm/v/m2m-sentinel-sdk.svg)](https://www.npmjs.com/package/m2m-sentinel-sdk)
@@ -26,7 +30,7 @@ curl --fail-with-body https://api.m2msentinel.com/v1/demo/audit/0x833589fCD6eDb6
 ```
 
 ```bash
-npm install m2m-sentinel-sdk@1.2.7
+npm install m2m-sentinel-sdk@1.2.8
 ```
 
 ```javascript
@@ -55,7 +59,7 @@ analysis remains protected by an API key or an explicitly authorized x402
 payment; the demo never pays silently. The client does not automatically retry
 or fall back to a protected route after a demo error. The source SDK export includes a
 runnable no-credential JavaScript example at `examples/try_public_demo.js`;
-it is not included in the last-verified npm 1.2.7 artifact.
+it is not included in the last-verified npm 1.2.8 artifact.
 
 ---
 
@@ -74,7 +78,7 @@ npx -y @smithery/cli mcp add M2M-Sentinel/m2m-sentinel-sdk --client claude
   "mcpServers": {
     "m2m-sentinel": {
       "command": "npx",
-      "args": ["-y", "m2m-sentinel-sdk@1.2.7"],
+      "args": ["-y", "m2m-sentinel-sdk@1.2.8"],
       "env": {
         "M2M_SENTINEL_API_KEY": ""
       }
@@ -112,7 +116,7 @@ const agentKit = await AgentKit.from({
 ### Authenticated SDK quickstart
 
 ```bash
-npm install m2m-sentinel-sdk@1.2.7
+npm install m2m-sentinel-sdk@1.2.8
 ```
 
 ```javascript
@@ -165,6 +169,12 @@ print(result)
 
 ## Transaction-specific preflight example
 
+Preflight responses may include `resolution.delegateDependencies` and
+`capabilityEvidence.dependencies`. These describe linked libraries, not proof
+that a call executes them. If a simulation reverts without `from`, read
+`simulationObservation.note` and retry with the actual sender. The provider's
+default sender may produce a different result.
+
 The public repository includes a standalone, mock-only transaction boundary
 example at [`examples/transaction_preflight.js`](examples/transaction_preflight.js).
 From this repository root, run:
@@ -185,14 +195,14 @@ remains the caller's responsibility.
 ## 💳 5. Autonomous x402 Micropayments (Headless M2M)
 
 ```typescript
-import { x402SignerClient } from "m2m-sentinel-sdk";
+import { X402SignerClient } from "m2m-sentinel-sdk";
 
-const client = new x402SignerClient({
+const client = new X402SignerClient({
   walletSigner: myAgentWallet,
   baseUrl: "https://api.m2msentinel.com"
 });
 
-const result = await client.request("/v1/audit/0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
+const result = await client.fetchWithAutoPayment("/v1/audit/0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
 ```
 
 ---

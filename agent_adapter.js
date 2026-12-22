@@ -14,7 +14,7 @@
 const https = require('https');
 const http = require('http');
 
-const VERSION = '1.2.7';
+const VERSION = '1.2.9';
 const DEFAULT_BASE_URL = process.env.M2M_SENTINEL_BASE_URL || 'https://api.m2msentinel.com';
 const DEFAULT_TIMEOUT_MS = Number(process.env.M2M_SENTINEL_TIMEOUT_MS || 30000);
 const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
@@ -51,8 +51,9 @@ function summarizeAuditResponse(body, requestedAddress) {
   return {
     address: audit.address || requestedAddress,
     isContract: Boolean(audit.dissection && audit.dissection.isValidContract),
-    isProxy: Boolean(proxy.isProxy),
-    proxyType: proxy.proxyType || 'NONE',
+    isProxy: typeof proxy.isProxy === 'boolean' ? proxy.isProxy : null,
+    proxyStatusKnown: typeof proxy.isProxy === 'boolean',
+    proxyType: proxy.proxyType || (proxy.isProxy === false ? 'NONE' : 'UNKNOWN'),
     targetAddress: proxy.targetAddress || null,
     executableCapabilities: capabilities,
     reachability: audit.reachability || 'NOT_ESTABLISHED',
@@ -181,7 +182,7 @@ class M2MSentinelActionProvider {
       data: res.body,
       notASafetyGuarantee: true,
       observation,
-      observationSummary: `Contract ${observation.address}: isContract=${observation.isContract}, isProxy=${observation.isProxy}, proxyTarget=${observation.targetAddress || 'UNRESOLVED'}, capabilities=${observation.executableCapabilities.join(',') || 'NONE_OBSERVED'}, reachability=${observation.reachability}`,
+      observationSummary: `Contract ${observation.address}: isContract=${observation.isContract}, isProxy=${observation.isProxy ?? 'UNKNOWN'}, proxyTarget=${observation.targetAddress || 'UNRESOLVED'}, capabilities=${observation.executableCapabilities.join(',') || 'NONE_OBSERVED'}, reachability=${observation.reachability}`,
       ...paymentMetadata(res)
     });
   }

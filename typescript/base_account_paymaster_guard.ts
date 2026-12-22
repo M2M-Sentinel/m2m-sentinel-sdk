@@ -48,6 +48,7 @@ export interface BaseSimulationObservation {
   outcome: 'NOT_ATTEMPTED' | 'SUCCEEDED' | 'REVERTED' | 'UNAVAILABLE' | 'MALFORMED';
   blockTag: string;
   evidenceOnly: true;
+  note?: string;
   [key: string]: unknown;
 }
 
@@ -74,6 +75,7 @@ export interface BaseCapabilityEvidence {
   executionRole: 'RESOLVED_EXECUTING_CODE' | 'SELECTED_DIAMOND_FACET';
   transactionSelector: string | null;
   dissection: BaseDissection;
+  dependencies?: Array<{ address: string; dissection: BaseDissection }>;
   notASafetyGuarantee: true;
   reachability: 'NOT_ESTABLISHED';
   [key: string]: unknown;
@@ -108,7 +110,19 @@ export interface BaseAccountPreflightObservation {
   selectorHex: string | null;
   surfaceTarget: string;
   resolvedExecutionTarget: string;
-  resolution: Record<string, unknown> & { status: 'COMPLETE'; resolutionComplete: true };
+  resolution: Record<string, unknown> & {
+    status: 'COMPLETE';
+    resolutionComplete: true;
+    delegateDependencies?: Array<{
+      from: string;
+      to: string;
+      kind: 'CONSTANT_LINKED_LIBRARY';
+      callSites: number[];
+      bytecodeSizeBytes: number;
+      runtimeBytecodeHash: string;
+      blockTag: string;
+    }>;
+  };
   evidenceGrade: true;
   evidenceStatus: 'VERIFIED';
   effectiveTrust: BaseTrustLevel;

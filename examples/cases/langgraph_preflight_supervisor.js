@@ -8,7 +8,10 @@
  * supplies the transaction policy.
  */
 
-const { M2MSentinelClient } = require('../../index.js');
+const fs = require('node:fs');
+const path = require('node:path');
+const sourceEntry = path.join(__dirname, '../..', 'public', 'sdk', 'index.js');
+const { M2MSentinelClient } = fs.existsSync(sourceEntry) ? require(sourceEntry) : require('../../index.js');
 
 async function runLangGraphPreflightExample(policy, options = {}) {
   if (typeof policy !== 'function') {

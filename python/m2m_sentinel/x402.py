@@ -380,7 +380,7 @@ class X402SignerClient:
 
     def fetch_with_auto_payment(self, path, method="GET", headers=None, body=None):
         url = self._resolve_url(path)
-        req_headers = {"Accept": "application/json", "User-Agent": "M2M-Sentinel-Python-Signer/1.2.7"}
+        req_headers = {"Accept": "application/json", "User-Agent": "M2M-Sentinel-Python-Signer/1.2.9"}
         if headers:
             req_headers.update(headers)
 

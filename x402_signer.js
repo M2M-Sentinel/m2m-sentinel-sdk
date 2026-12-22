@@ -455,7 +455,7 @@ class X402SignerClient {
       const client = isHttps ? https : http;
 
       const headers = {
-        'User-Agent': 'M2M-Sentinel-X402Signer/1.2.7',
+        'User-Agent': 'M2M-Sentinel-X402Signer/1.2.9',
         Accept: 'application/json',
         ...(options.headers || {})
       };
