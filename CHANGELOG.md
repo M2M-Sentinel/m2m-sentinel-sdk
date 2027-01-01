@@ -1,6 +1,6 @@
 # SDK changelog
 
-## 1.2.9 — release candidate (not a publication claim)
+## 1.2.9 — released 2026-12-22
 
 ### npm (both aliases, since 1.2.8)
 

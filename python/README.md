@@ -2,8 +2,6 @@
 
 Official multi-language client library, **Model Context Protocol (MCP) server**, and **Coinbase AgentKit ActionProvider** for M2M Sentinel — deterministic EVM bytecode capability observations and common-proxy resolution for autonomous applications operating on Base. Callers own transaction policy.
 
-> Export version: npm 1.2.9, Python 1.2.9. Version metadata alone does not establish registry publication or installability. The install commands below use verified versions: npm 1.2.8, Python 1.2.7.
-
 
 AgentKit audit observations now report missing or non-boolean proxy status as
 `isProxy: null`, `proxyStatusKnown: false`. Check `isProxy === false` for
@@ -30,7 +28,7 @@ curl --fail-with-body https://api.m2msentinel.com/v1/demo/audit/0x833589fCD6eDb6
 ```
 
 ```bash
-npm install m2m-sentinel-sdk@1.2.8
+npm install m2m-sentinel-sdk@1.2.9
 ```
 
 ```javascript
@@ -43,7 +41,7 @@ const { M2MSentinelClient } = require('m2m-sentinel-sdk');
 ```
 
 ```bash
-pip install m2m-sentinel==1.2.7
+pip install m2m-sentinel==1.2.9
 ```
 
 ```python
@@ -59,7 +57,7 @@ analysis remains protected by an API key or an explicitly authorized x402
 payment; the demo never pays silently. The client does not automatically retry
 or fall back to a protected route after a demo error. The source SDK export includes a
 runnable no-credential JavaScript example at `examples/try_public_demo.js`;
-it is not included in the last-verified npm 1.2.8 artifact.
+it is not included in the last-verified npm 1.2.9 artifact.
 
 ---
 
@@ -78,7 +76,7 @@ npx -y @smithery/cli mcp add M2M-Sentinel/m2m-sentinel-sdk --client claude
   "mcpServers": {
     "m2m-sentinel": {
       "command": "npx",
-      "args": ["-y", "m2m-sentinel-sdk@1.2.8"],
+      "args": ["-y", "m2m-sentinel-sdk@1.2.9"],
       "env": {
         "M2M_SENTINEL_API_KEY": ""
       }
@@ -116,7 +114,7 @@ const agentKit = await AgentKit.from({
 ### Authenticated SDK quickstart
 
 ```bash
-npm install m2m-sentinel-sdk@1.2.8
+npm install m2m-sentinel-sdk@1.2.9
 ```
 
 ```javascript
@@ -154,7 +152,7 @@ make a safety claim. See `examples/base_account_paymaster_guard.js` for a no-net
 ## 🐍 4. Python Client
 
 ```bash
-pip install m2m-sentinel==1.2.7
+pip install m2m-sentinel==1.2.9
 ```
 
 ```python
