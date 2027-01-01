@@ -15,7 +15,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "@m2msentinel/sdk@1.2.8",
+        "@m2msentinel/sdk@1.2.9",
         "mcp"
       ]
     },
